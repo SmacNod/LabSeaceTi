@@ -1,0 +1,91 @@
+services:
+  api-baseline:
+    build: ./app
+    environment:
+      SERVICE_MODE: baseline
+      ASYNC_PDF: "false"
+      PDF_WORK_MS: "250"
+      RATE_LIMIT_RPS: "0"
+    ports:
+      - "8001:8000"
+    profiles: [baseline]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  api-itil:
+    build: ./app
+    environment:
+      SERVICE_MODE: itil
+      ASYNC_PDF: "true"
+      PDF_WORK_MS: "250"
+      RATE_LIMIT_RPS: "0"
+      REDIS_URL: redis://redis:6379/0
+    expose:
+      - "8000"
+    profiles: [itil]
+    depends_on:
+      redis:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://localhost:8000/health"]
+      interval: 5s
+      timeout: 3s
+      retries: 10
+
+  worker:
+    build: ./app
+    command: ["python", "worker.py"]
+    environment:
+      SERVICE_MODE: itil
+      PDF_WORK_MS: "250"
+      REDIS_URL: redis://redis:6379/0
+    profiles: [itil]
+    depends_on:
+      redis:
+        condition: service_healthy
+
+  redis:
+    image: redis:7-alpine
+    profiles: [itil]
+    healthcheck:
+      test: ["CMD", "redis-cli", "ping"]
+      interval: 3s
+      timeout: 2s
+      retries: 10
+
+  nginx:
+    image: nginx:1.27-alpine
+    ports:
+      - "8081:80"
+    volumes:
+      - ./nginx/nginx.conf:/etc/nginx/nginx.conf:ro
+    profiles: [itil]
+    depends_on:
+      - api-itil
+
+  prometheus:
+    image: prom/prometheus:v2.54.1
+    ports:
+      - "9091:9090"
+    volumes:
+      - ./prometheus/prometheus.yml:/etc/prometheus/prometheus.yml:ro
+    profiles: [baseline, itil]
+
+  grafana:
+    image: grafana/grafana:11.2.0
+    ports:
+      - "3001:3000"
+    environment:
+      GF_SECURITY_ADMIN_USER: admin
+      GF_SECURITY_ADMIN_PASSWORD: admin
+      GF_AUTH_ANONYMOUS_ENABLED: "true"
+      GF_DASHBOARDS_DEFAULT_HOME_DASHBOARD_PATH: /var/lib/grafana/dashboards/seace-lite.json
+    volumes:
+      - ./grafana/provisioning:/etc/grafana/provisioning:ro
+      - ./grafana/dashboards:/var/lib/grafana/dashboards:ro
+    profiles: [baseline, itil]
+    depends_on:
+      - prometheus

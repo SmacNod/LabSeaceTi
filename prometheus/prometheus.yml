@@ -1,0 +1,11 @@
+global:
+  scrape_interval: 5s
+  evaluation_interval: 5s
+scrape_configs:
+  - job_name: seace-lite
+    metrics_path: /metrics
+    static_configs:
+      - targets: ['api-baseline:8000']
+        labels: {profile: baseline}
+      - targets: ['api-itil:8000']
+        labels: {profile: itil}
